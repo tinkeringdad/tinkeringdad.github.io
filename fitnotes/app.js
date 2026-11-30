@@ -1,7 +1,7 @@
 /* Latest Workout
  *
- * One tap: find the newest FitNotes_Export_*.csv in the Drive folder
- * "FitNotes Daily", keep only the rows of its latest workout day, and save
+ * Pick a day (today by default), tap: find the newest FitNotes_Export_*.csv
+ * in the Drive folder "FitNotes Daily", keep only that day's rows, and save
  * them back to that folder as FitNotes_Latest.csv plus a dated copy
  * (FitNotes_YYYY-MM-DD.csv). Older full exports go to Drive's trash, keeping
  * the newest KEEP_EXPORTS. Everything runs in the browser with your own
@@ -164,9 +164,38 @@
     return m ? m.slice(1).join("") : f.modifiedTime.replace(/\D/g, "").slice(0, 14);
   };
 
-  function localToday() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const localToday = () => ymd(new Date());
+
+  // ------------------------------------------------------------ day picker
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const prettyDay = (iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  };
+  let selected = localToday();
+  let loaded = null; // { fileId, name, header, rows, dates: Set }
+
+  function renderDays() {
+    const today = new Date();
+    const box = $("#days");
+    box.replaceChildren();
+    for (let off = -3; off <= 3; off++) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + off);
+      const iso = ymd(d);
+      const b = document.createElement("button");
+      b.className = "day" + (off === 0 ? " today" : "") + (loaded?.dates.has(iso) ? " has" : "");
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(iso === selected));
+      b.setAttribute("aria-label", prettyDay(iso) + (off === 0 ? " (today)" : ""));
+      b.innerHTML = `${off === 0 ? "Today" : WEEKDAYS[d.getDay()]}<b>${d.getDate()}</b>`;
+      b.addEventListener("click", () => {
+        selected = iso;
+        renderDays();
+      });
+      box.appendChild(b);
+    }
+    goBtn.textContent = `Get workout · ${prettyDay(selected)}`;
   }
 
   // ------------------------------------------------------------ result card
@@ -224,23 +253,19 @@
         .sort((a, b) => exportStamp(b).localeCompare(exportStamp(a)));
       if (!exports.length) throw new Error(`No FitNotes_Export_….csv in "${FOLDER_NAME}". Export from FitNotes and share it to that folder.`);
       const newest = exports[0];
-      const step = log(`Reading ${newest.name}…`);
-      const text = await (await drive(`${API}/files/${newest.id}?alt=media`)).text();
-      const [header, ...rows] = parseCSV(text);
-      if (!header || header[0].trim() !== "Date") throw new Error(`${newest.name} doesn't look like a FitNotes export.`);
-      step.textContent = `Read ${newest.name} (${rows.length.toLocaleString()} sets in total)`;
-      step.className = "ok";
-
-      const day = rows.map((r) => r[0].trim()).filter((d) => DATE_RE.test(d)).sort().pop();
-      if (!day) throw new Error("The export has no workout rows.");
-      const dayRows = rows.filter((r) => r[0].trim() === day);
-      lastCSV = toCSV([header, ...dayRows]);
-      log(`Latest workout: ${day}, ${dayRows.length} sets`, "ok");
-      if (day !== localToday()) log(`That's not today (${localToday()}). Did you export after logging?`, "warn");
-
-      const latest = await upsert(folderId, LATEST_NAME, lastCSV);
-      await upsert(folderId, `FitNotes_${day}.csv`, lastCSV);
-      log(`Saved ${LATEST_NAME} and FitNotes_${day}.csv to Drive`, "ok");
+      if (loaded?.fileId !== newest.id) {
+        const step = log(`Reading ${newest.name}…`);
+        const text = await (await drive(`${API}/files/${newest.id}?alt=media`)).text();
+        const [header, ...rows] = parseCSV(text);
+        if (!header || header[0].trim() !== "Date") throw new Error(`${newest.name} doesn't look like a FitNotes export.`);
+        const dates = new Set(rows.map((r) => r[0].trim()).filter((d) => DATE_RE.test(d)));
+        loaded = { fileId: newest.id, name: newest.name, header, rows, dates };
+        step.textContent = `Read ${newest.name} (${rows.length.toLocaleString()} sets in total)`;
+        step.className = "ok";
+        renderDays();
+      } else {
+        log(`Using ${newest.name}`, "ok");
+      }
 
       const old = exports.slice(KEEP_EXPORTS);
       for (const f of old) {
@@ -250,12 +275,27 @@
       }
       if (old.length) log(`Moved ${old.length} older export(s) to Drive's trash (kept newest ${KEEP_EXPORTS})`, "ok");
 
+      const day = selected;
+      const { header } = loaded;
+      const dayRows = loaded.rows.filter((r) => r[0].trim() === day);
+      if (!dayRows.length) {
+        const latestDay = [...loaded.dates].sort().pop();
+        throw new Error(`No workout logged for ${prettyDay(day)} in this export` +
+          (latestDay ? ` (its newest day is ${prettyDay(latestDay)}).` : "."));
+      }
+      lastCSV = toCSV([header, ...dayRows]);
+      log(`Workout for ${prettyDay(day)}: ${dayRows.length} sets`, "ok");
+
+      const latest = await upsert(folderId, LATEST_NAME, lastCSV);
+      await upsert(folderId, `FitNotes_${day}.csv`, lastCSV);
+      log(`Saved ${LATEST_NAME} and FitNotes_${day}.csv to Drive`, "ok");
+
       showResult(day, header, dayRows, latest.webViewLink, folderId);
-      goBtn.textContent = "Run again";
     } catch (e) {
       log(e.message || String(e), "err");
     } finally {
       goBtn.disabled = false;
+      renderDays();
     }
   });
 
@@ -273,6 +313,15 @@
     token = null; prefs.del("signedIn"); prefs.del("folderId");
     logEl.replaceChildren(); log("Signed out.");
     $("#result").hidden = true;
+  });
+
+  renderDays();
+  // Reopening the app on a later day should move "today" along with it.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !$("#days .today")?.getAttribute("aria-label").startsWith(prettyDay(localToday()))) {
+      selected = localToday();
+      renderDays();
+    }
   });
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Latest Workout</title>
-<meta name="description" content="Strips the newest FitNotes export in Google Drive down to the latest workout day.">
+<meta name="description" content="Strips the newest FitNotes export in Google Drive down to one workout day.">
 <meta name="theme-color" content="#E9EAE5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#15191B" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
@@ -48,6 +48,20 @@
     background: var(--accent); color: var(--on-accent);
     font: 600 1.2rem/1 var(--sans); padding: 1.25rem 1rem;
   }
+  .days { display: flex; gap: 6px; margin: 0 0 1rem; }
+  .day {
+    flex: 1 1 0; min-width: 0; position: relative; cursor: pointer;
+    border: 1px solid var(--rule); background: var(--sheet); color: var(--ink);
+    border-radius: 12px; padding: .5rem 0 .6rem; font: 500 .75rem/1.2 var(--sans);
+    text-transform: uppercase; letter-spacing: .04em;
+  }
+  .day b { display: block; font-size: 1.2rem; letter-spacing: 0; margin-top: .1rem; }
+  .day.today { border-color: var(--accent); }
+  .day[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .day.has::after {
+    content: ""; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px;
+    margin-left: -2.5px; border-radius: 50%; background: currentColor;
+  }
   .go:disabled { opacity: .55; cursor: default; }
   .log { list-style: none; padding: 0; margin: 1.25rem 0 0; font-size: .95rem; }
   .log li { padding: .3rem 0; display: flex; gap: .6rem; }
@@ -84,9 +98,10 @@
 <body>
 <main class="wrap">
   <h1>Latest Workout</h1>
-  <p class="sub">Reads the newest FitNotes export in your Drive folder <b>FitNotes Daily</b>, keeps only the latest workout day, and saves it there as <b>FitNotes_Latest.csv</b>.</p>
+  <p class="sub">Reads the newest FitNotes export in your Drive folder <b>FitNotes Daily</b>, keeps only the day you pick, and saves it there as <b>FitNotes_Latest.csv</b>.</p>
 
-  <button id="go" class="go">Get latest workout</button>
+  <div id="days" class="days" role="radiogroup" aria-label="Workout day"></div>
+  <button id="go" class="go">Get workout</button>
   <ul id="log" class="log"></ul>
 
   <section id="result" class="card" hidden>
@@ -103,7 +118,7 @@
   </section>
 
   <footer class="small muted">
-    <p>Daily routine: export from FitNotes → share to Google Drive → <b>FitNotes Daily</b> folder → tap the button above.
+    <p>Daily routine: export from FitNotes → share to Google Drive → <b>FitNotes Daily</b> folder → pick the day → tap the button. A dot marks days that have a workout in the export.
     Older full exports are moved to Drive's trash, keeping the newest 3.</p>
     <p><button id="theme">Light / dark</button> · <button id="signout">Sign out</button></p>
   </footer>
