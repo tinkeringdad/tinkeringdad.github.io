@@ -42,7 +42,10 @@
   // ------------------------------------------------------------ sign-in
   // Google only opens its sign-in window straight after a tap, so the button
   // asks for a token first, before any other awaits.
-  let token = null, tokenExp = 0, tokenClient = null, inflight = null;
+  // The one-hour pass is kept on this phone so reopening the app within the
+  // hour needs no Google window; your address lets Google skip the account picker.
+  let { token = null, exp: tokenExp = 0 } = prefs.get("pass", {}) || {};
+  let tokenClient = null, inflight = null;
 
   window.onGsiLoad = () => {
     tokenClient = google.accounts.oauth2.initTokenClient({
@@ -53,6 +56,7 @@
         if (r.error) return p?.reject(new Error("Sign-in was cancelled."));
         token = r.access_token;
         tokenExp = Date.now() + (Number(r.expires_in || 3600) - 120) * 1000;
+        prefs.set("pass", { token, exp: tokenExp });
         prefs.set("signedIn", true);
         p?.resolve(token);
       },
@@ -71,7 +75,8 @@
     let resolve, reject;
     const promise = new Promise((a, b) => { resolve = a; reject = b; });
     inflight = { promise, resolve, reject };
-    tokenClient.requestAccessToken({ prompt: prefs.get("signedIn", false) ? "" : "consent" });
+    const email = prefs.get("email", "");
+    tokenClient.requestAccessToken({ prompt: prefs.get("signedIn", false) ? "" : "consent", ...(email ? { hint: email } : {}) });
     return promise;
   }
 
@@ -81,7 +86,7 @@
       ...opts,
       headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) },
     });
-    if (res.status === 401) { token = null; throw new Error("Your Google sign-in expired. Tap again."); }
+    if (res.status === 401) { token = null; prefs.del("pass"); throw new Error("Your Google sign-in expired. Tap again."); }
     if (!res.ok) {
       let detail = "";
       try { detail = (await res.json()).error?.message || ""; } catch { /* not JSON */ }
@@ -245,6 +250,12 @@
     $("#result").hidden = true;
     try {
       await getToken();
+      if (!prefs.get("email", "")) {
+        try {
+          const about = await (await drive(`${API}/about?fields=user(emailAddress)`)).json();
+          if (about.user?.emailAddress) prefs.set("email", about.user.emailAddress);
+        } catch { /* not needed to continue */ }
+      }
       const folderId = await findFolder();
       log(`Found folder "${FOLDER_NAME}"`, "ok");
 
@@ -310,7 +321,8 @@
 
   $("#signout").addEventListener("click", () => {
     if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token, () => {});
-    token = null; prefs.del("signedIn"); prefs.del("folderId");
+    token = null; tokenExp = 0;
+    ["signedIn", "folderId", "pass", "email"].forEach((k) => prefs.del(k));
     logEl.replaceChildren(); log("Signed out.");
     $("#result").hidden = true;
   });
