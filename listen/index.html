@@ -35,6 +35,20 @@
            placeholder="https://docs.google.com/document/d/…">
     <button id="listen" class="button wide">Listen</button>
 
+    <details id="text-box" class="paste">
+      <summary>Or listen to something from Claude</summary>
+      <p class="hint">In Claude, tap <strong>Copy</strong> under a reply or on a document, then paste it here.
+        Or download it from Claude (Markdown, Word or web page) and open the file. On Android, once Listening is on
+        your home screen, you can also tap <strong>Share</strong> in Claude and pick Listening.</p>
+      <label for="paste-title" class="sr">Title (optional)</label>
+      <input id="paste-title" class="input" type="text" placeholder="Title (optional)" autocomplete="off">
+      <label for="paste-text" class="sr">Text to listen to</label>
+      <textarea id="paste-text" class="input" rows="6" placeholder="Paste text here…"></textarea>
+      <button id="listen-text" class="button wide">Listen to this text</button>
+      <button id="open-file" class="button wide secondary">Open a file (.md, .txt, .docx, .html)</button>
+      <input id="file" type="file" accept=".md,.markdown,.txt,.docx,.html,.htm,text/plain,text/markdown,text/html,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+    </details>
+
     <h2 class="label">Voice</h2>
     <p class="hint">Tap a voice to choose it. Tap ▶ to hear a short sample.</p>
     <div class="voice-box" data-voices></div>
