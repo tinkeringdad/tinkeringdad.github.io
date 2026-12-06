@@ -316,7 +316,10 @@ def _chapter_text(secs) -> str:
     return textprep.speakable_text(secs)
 
 
-def chapterize(sections: list[textprep.Section]) -> list[dict]:
+SHORT_DOC_CHARS = 2500  # shorter documents are read as one chapter
+
+
+def chapterize(sections: list[textprep.Section], title: str | None = None) -> list[dict]:
     """Group sections into chapters at the highest heading level that has at
     least two headings. Tiny chapters merge into the next; huge ones split."""
     levels = [s.level for s in sections if s.title]
@@ -336,11 +339,16 @@ def chapterize(sections: list[textprep.Section]) -> list[dict]:
     for g in groups:
         secs = carry + g["secs"]
         body = sum(len(p) for s in secs for p in s.paragraphs)
-        if body < 300 and g is not groups[-1]:
-            carry = secs  # e.g. a document title with no text under it
+        if body == 0 and g is not groups[-1]:
+            carry = secs  # a heading with no text under it, e.g. the document title
             continue
         merged.append({"title": g["title"], "secs": secs})
         carry = []
+
+    total = sum(len(p) for s in sections for p in s.paragraphs)
+    if total < SHORT_DOC_CHARS:
+        first = next((s.title.rstrip(".") for s in sections if s.title), None)
+        return [{"title": title or first or "Whole document", "secs": list(sections)}]
 
     out: list[dict] = []
     for g in merged:
@@ -371,9 +379,9 @@ def build_doc(meta: dict, md: str) -> dict:
     sections = textprep.parse_markdown(md)
     if not sections:
         abort(400, "That document has no text to read.")
-    groups = chapterize(sections)
     # Like a podcast intro: chapter 1 opens by announcing the document.
     title = re.sub(r"\s*\(listen\)\s*$", "", meta["name"], flags=re.I).strip()
+    groups = chapterize(sections, title)
     groups[0]["secs"].insert(0, textprep.Section(title="", paragraphs=[f"Listening. {title}."]))
     chapters = []
     for n, g in enumerate(groups):
@@ -391,7 +399,8 @@ def build_doc(meta: dict, md: str) -> dict:
             "blocks": blocks, "chunks": spans,
             "speak": [c.text for c in chunks],
         })
-    return {"id": meta["id"], "title": meta["name"], "modified": meta["modifiedTime"], "chapters": chapters}
+    return {"id": meta["id"], "title": meta["name"], "modified": meta["modifiedTime"],
+            "source": meta.get("source", "gdoc"), "chapters": chapters}
 
 
 def public_doc(doc: dict) -> dict:
@@ -406,8 +415,86 @@ def touch_library(doc: dict) -> None:
         lib = get_json("library.json") or {"docs": []}
         docs = [d for d in lib.get("docs", []) if d["id"] != doc["id"] and "opened" in d]
         docs.insert(0, {"id": doc["id"], "title": doc["title"], "chapters": len(doc["chapters"]),
-                        "opened": datetime.now(timezone.utc).isoformat()})
+                        "source": doc.get("source", "gdoc"), "opened": datetime.now(timezone.utc).isoformat()})
         put_json("library.json", {"docs": docs[:50]})
+
+
+# ---------------------------------------------------------------- pasted text and files
+# For anything that isn't a Google Doc: text copied from Claude (or anywhere),
+# Markdown or text files, Word (.docx) files and web pages (.html).
+
+def docx_to_markdown(data: bytes) -> str:
+    """Headings and paragraphs from a Word file, as Markdown."""
+    import zipfile
+    from xml.etree import ElementTree as ET
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    try:
+        xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml")
+    except Exception:
+        abort(400, "That file isn't a Word document Listening can read.")
+    out = []
+    for p in ET.fromstring(xml).iter(f"{{{ns['w']}}}p"):
+        text = "".join(t.text or "" for t in p.iter(f"{{{ns['w']}}}t")).strip()
+        if not text:
+            continue
+        style = p.find("w:pPr/w:pStyle", ns)
+        name = (style.get(f"{{{ns['w']}}}val") if style is not None else "") or ""
+        m = re.match(r"(?i)heading\s*(\d)", name)
+        level = int(m.group(1)) if m else (1 if name.lower() == "title" else 0)
+        out.append(("#" * level + " " + text) if level else text)
+    return "\n\n".join(out)
+
+
+def html_to_markdown(html: str) -> str:
+    """Headings, paragraphs and list items from a web page, as Markdown."""
+    from html.parser import HTMLParser
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.out, self.buf, self.skip, self.prefix = [], [], 0, ""
+
+        def flush(self):
+            t = re.sub(r"\s+", " ", "".join(self.buf)).strip()
+            if t:
+                self.out.append(self.prefix + t)
+            self.buf, self.prefix = [], ""
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("script", "style", "nav", "svg", "noscript", "template"):
+                self.skip += 1
+            elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+                self.flush(); self.prefix = "#" * int(tag[1]) + " "
+            elif tag in ("p", "li", "div", "section", "article", "blockquote", "tr", "br", "pre", "td", "th"):
+                self.flush()
+                if tag == "li":
+                    self.prefix = "- "
+
+        def handle_endtag(self, tag):
+            if tag in ("script", "style", "nav", "svg", "noscript", "template"):
+                self.skip = max(0, self.skip - 1)
+            elif tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "td", "th", "pre"):
+                self.flush()
+
+        def handle_data(self, d):
+            if not self.skip:
+                self.buf.append(d)
+
+    p = P()
+    p.feed(html)
+    p.flush()
+    return "\n\n".join(p.out)
+
+
+def guess_title(md: str) -> str:
+    for line in md.splitlines():
+        line = line.strip()
+        if line.startswith("#"):
+            t = textprep.clean_inline(line.lstrip("#").strip())
+            if t:
+                return t[:120]
+    words = textprep.clean_inline(" ".join(md.split()[:12]))
+    return (words[:80] + "…") if words else "Pasted text"
 
 
 # ---------------------------------------------------------------- voicing
@@ -475,6 +562,39 @@ def api_open():
     doc_id = doc_id_from((request.get_json(silent=True) or {}).get("url", ""))
     meta, md = fetch_doc(token, doc_id)
     doc = build_doc(meta, md)
+    put_json(f"docs/{doc_id}.json", doc)
+    touch_library(doc)
+    return jsonify(public_doc(doc))
+
+
+@app.post("/api/text")
+def api_text():
+    """Listen to pasted text or an uploaded file (no Google Doc needed)."""
+    require_session()
+    body = request.get_json(silent=True) or {}
+    name = (body.get("name") or "").lower()
+    if body.get("docx"):
+        raw = base64.b64decode(body["docx"])
+        if len(raw) > 15_000_000:
+            abort(400, "That file is too big (15 MB at most).")
+        md = docx_to_markdown(raw)
+    elif body.get("html") or name.endswith((".html", ".htm")):
+        md = html_to_markdown(body.get("html") or body.get("text") or "")
+    else:
+        md = body.get("text") or ""
+    md = md.strip()
+    if len(md) > 2_000_000:
+        abort(400, "That's too much text for one document (2 million characters at most).")
+    if len(re.sub(r"\W", "", md)) < 2:
+        abort(400, "There's no text to read. Paste some text or pick a file.")
+    title = (body.get("title") or "").strip()[:120]
+    if not title:
+        heading = next((ln.lstrip("#").strip() for ln in md.splitlines() if ln.strip().startswith("#")), "")
+        stem = re.sub(r"\.[^.]+$", "", body.get("name") or "")
+        title = textprep.clean_inline(heading)[:120] or stem[:120] or guess_title(md)
+    doc_id = "txt-" + hashlib.sha256((title + "\n" + md).encode()).hexdigest()[:24]
+    doc = build_doc({"id": doc_id, "name": title, "source": "text",
+                     "modifiedTime": datetime.now(timezone.utc).isoformat()}, md)
     put_json(f"docs/{doc_id}.json", doc)
     touch_library(doc)
     return jsonify(public_doc(doc))

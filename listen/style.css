@@ -151,3 +151,11 @@ body.reading #toast { bottom: calc(10rem + env(safe-area-inset-bottom)); }
   color: var(--accent); font-size: .95rem; }
 .ai-note { margin-top: 2rem; color: var(--muted); font-size: .92rem; line-height: 1.5; }
 .ai-note strong { display: block; color: var(--ink); margin-bottom: .3rem; }
+
+.paste { margin-top: 1.25rem; background: var(--card); border: 1px solid var(--rule); border-radius: 14px; padding: .2rem 1rem 1rem; }
+.paste summary { cursor: pointer; font-weight: 600; padding: .8rem 0; list-style: none; }
+.paste summary::before { content: "+ "; color: var(--accent); font-weight: 700; }
+.paste[open] summary::before { content: "− "; }
+.paste .input { margin-top: .5rem; }
+.paste textarea { resize: vertical; min-height: 8rem; font: inherit; line-height: 1.5; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
