@@ -211,11 +211,15 @@ def add_usage(chars: int) -> None:
         u = get_json(name) or {"chars": 0}
         u["chars"] += chars
         put_json(name, u)
+        if get_json("usage/first.json") is None:
+            put_json("usage/first.json", {"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")})
 
 
 def usage() -> dict:
     u = get_json(f"usage/{month()}.json") or {"chars": 0}
-    return {"month": month(), "chars": u["chars"], "free": FREE_CHARS_PER_MONTH}
+    first = (get_json("usage/first.json") or {}).get("date")
+    since = first if first and first[:7] == month() else None  # counting began partway through this month
+    return {"month": month(), "chars": u["chars"], "free": FREE_CHARS_PER_MONTH, "since": since}
 
 
 # ---------------------------------------------------------------- voices
@@ -367,8 +371,12 @@ def build_doc(meta: dict, md: str) -> dict:
     sections = textprep.parse_markdown(md)
     if not sections:
         abort(400, "That document has no text to read.")
+    groups = chapterize(sections)
+    # Like a podcast intro: chapter 1 opens by announcing the document.
+    title = re.sub(r"\s*\(listen\)\s*$", "", meta["name"], flags=re.I).strip()
+    groups[0]["secs"].insert(0, textprep.Section(title="", paragraphs=[f"Listening. {title}."]))
     chapters = []
-    for n, g in enumerate(chapterize(sections)):
+    for n, g in enumerate(groups):
         chunks = textprep.make_chunks(g["secs"])
         blocks, spans = [], []
         for c in chunks:

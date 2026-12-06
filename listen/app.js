@@ -179,6 +179,10 @@
   // ------------------------------------------------------------- voices
   let voiceList = prefs.get("voices", []);
   let accentFilter = null;
+  let showAllVoices = false;
+  // The short list, in the same order as the work app's Doc Listener.
+  const FAVORITES = ["en-GB-Chirp3-HD-Iapetus", "en-GB-Chirp3-HD-Orus", "en-GB-Chirp3-HD-Achernar",
+    "en-GB-Chirp3-HD-Vindemiatrix", "en-US-Chirp3-HD-Charon", "en-US-Chirp3-HD-Kore"];
   const sampleAudio = new Audio();
   let samplePlaying = null;
 
@@ -208,6 +212,7 @@
         continue;
       }
       const chips = document.createElement("div"); chips.className = "accent-chips";
+      if (!showAllVoices) chips.hidden = true;
       for (const a of accents) {
         const c = document.createElement("button"); c.className = "chip"; c.textContent = a;
         c.setAttribute("aria-pressed", String(a === accentFilter));
@@ -215,7 +220,15 @@
         chips.append(c);
       }
       const ul = document.createElement("ul"); ul.className = "voices"; ul.setAttribute("role", "radiogroup");
-      const list = voiceList.filter((v) => v.accent === accentFilter);
+      let list;
+      if (showAllVoices) {
+        list = voiceList.filter((v) => v.accent === accentFilter);
+      } else {
+        list = FAVORITES.map((n) => voiceList.find((v) => v.name === n)).filter(Boolean);
+        const mine = voiceList.find((v) => v.name === voice());
+        if (mine && !list.includes(mine)) list.unshift(mine);
+        if (!list.length) list = voiceList.slice(0, 6);
+      }
       for (const v of list) {
         const li = document.createElement("li");
         const pick = document.createElement("button");
@@ -230,7 +243,11 @@
         s.addEventListener("click", () => playSample(v.name));
         li.append(pick, s); ul.append(li);
       }
-      box.append(chips, ul);
+      const more = document.createElement("button");
+      more.className = "more-voices linkish";
+      more.textContent = showAllVoices ? "Show fewer voices" : `Show all ${voiceList.length} voices`;
+      more.addEventListener("click", () => { showAllVoices = !showAllVoices; renderVoices(); });
+      box.append(chips, ul, more);
     }
   }
 
@@ -273,9 +290,10 @@
       const pct = Math.min(100, (u.chars / u.free) * 100);
       el.meterFill.style.width = `${Math.max(pct, u.chars ? 1 : 0)}%`;
       const monthName = new Date(u.month + "-15").toLocaleString([], { month: "long" });
+      const since = u.since ? `, starting ${new Date(u.since + "T12:00:00").toLocaleString([], { month: "short", day: "numeric" })}` : "";
       el.meterText.textContent = `${u.chars.toLocaleString()} of ${u.free.toLocaleString()} used in ${monthName} ` +
-        `(${pct.toFixed(1)}%). Counts only what this reader voiced. Google's free allowance covers Chirp 3 HD voices ` +
-        `across your whole billing account.`;
+        `(${pct.toFixed(1)}%). Counts only what Listening voiced${since}. The free amount may be shared with ` +
+        `other apps on the same billing account.`;
     } else {
       el.meterText.textContent = signedIn ? "Loading…" : "Sign in to see how much you've used.";
     }
@@ -379,6 +397,7 @@
     document.body.classList.remove("reading");
     el.reader.hidden = true; el.home.hidden = false;
     renderHome();
+    refreshHome();
   }
 
   // ------------------------------------------------------------- tabs
