@@ -16,6 +16,23 @@ That's it. It shows up under **Recent** from then on. If you edit the
 document later, open it and tap **Chapters → Check the Google Doc for
 changes**. Only the chapters whose text changed get voiced again.
 
+### Things from Claude (or anywhere else)
+
+Claude links (claude.ai) only open when you're signed in to Claude, so
+Listening can't read them directly. Use one of these instead:
+
+- **Paste:** in Claude, tap **Copy** under a reply or on a document. In
+  Listening, open **Or listen to something from Claude**, paste, and tap
+  **Listen to this text**.
+- **Open a file:** download the document from Claude as Markdown (.md), Word
+  (.docx) or a web page (.html), or use any .txt file, then tap **Open a file**.
+- **Share (Android):** add Listening to your home screen (Chrome menu ⋮ → Add
+  to Home screen). Then in Claude, or any app, tap **Share → Listening**.
+
+Pasted text and files get chapters from their headings, just like Google
+Docs, and stay in your Recent list. Text shorter than about 2,500 characters
+is read as one chapter.
+
 Tips for documents written to be heard:
 - Use Google Docs headings (Heading 1, Heading 2…). The biggest level that
   appears more than once becomes the chapters. Chapters longer than about

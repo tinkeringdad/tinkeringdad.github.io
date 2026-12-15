@@ -338,10 +338,81 @@
   el.listen.addEventListener("click", () => {
     const url = el.link.value.trim();
     if (!url) { toast("Paste a Google Doc link first."); el.link.focus(); return; }
+    if (/claude\.ai|claude\.site|claude\.com/i.test(url)) {
+      $("#text-box").open = true;
+      toast("Claude links only open when you're signed in to Claude, so Listening can't read them. In Claude, tap Copy and paste the text below, or download the document and open the file.", 9000);
+      $("#paste-text").focus();
+      return;
+    }
     const g = googleToken(); g.catch(() => {});
     openLink(url, g);
   });
   el.link.addEventListener("keydown", (e) => { if (e.key === "Enter") el.listen.click(); });
+
+  // ------------------------------------------------------------- pasted text and files
+  async function openText(body, button) {
+    const label = button.textContent;
+    button.disabled = true; button.textContent = "Opening…";
+    try {
+      const g = session() ? null : googleToken();
+      g?.catch(() => {});
+      await ensureSession(g);
+      const d = await api("/api/text", { method: "POST", body });
+      await cachePut(`doc/${d.id}`, d);
+      $("#paste-text").value = ""; $("#paste-title").value = "";
+      showDoc(d);
+      refreshHome(); loadVoices();
+    } catch (e) {
+      toast(e.message, 6000);
+    } finally {
+      button.disabled = false; button.textContent = label;
+    }
+  }
+  $("#listen-text").addEventListener("click", (e) => {
+    const text = $("#paste-text").value.trim();
+    if (!text) { toast("Paste some text first."); $("#paste-text").focus(); return; }
+    openText({ text, title: $("#paste-title").value.trim() }, e.currentTarget);
+  });
+  $("#open-file").addEventListener("click", () => {
+    if (!session()) googleToken().catch(() => {}); // sign-in must start from the tap
+    $("#file").click();
+  });
+  $("#file").addEventListener("change", async () => {
+    const f = $("#file").files[0];
+    $("#file").value = "";
+    if (!f) return;
+    const name = f.name.toLowerCase();
+    const title = $("#paste-title").value.trim(); // empty: the server uses the file's own heading
+    if (/\.(pdf|doc|rtf|odt)$/.test(name)) { toast("Listening can't read that kind of file yet. Use .md, .txt, .docx or .html."); return; }
+    if (f.size > 15e6) { toast("That file is too big (15 MB at most)."); return; }
+    let body;
+    if (name.endsWith(".docx")) {
+      const b64 = await new Promise((ok, bad) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => bad(r.error);
+        r.readAsDataURL(f);
+      });
+      body = { docx: b64, name: f.name, title };
+    } else {
+      const text = await f.text();
+      body = /\.html?$/.test(name) ? { html: text, name: f.name, title } : { text, name: f.name, title };
+    }
+    openText(body, $("#open-file"));
+  });
+
+  // Android "Share → Listening" (works once Listening is on the home screen).
+  function takeShare() {
+    const q = new URLSearchParams(location.search);
+    const text = q.get("share_text") || "", url = q.get("share_url") || "", title = q.get("share_title") || "";
+    if (!text && !url) return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    const gdoc = [url, text].find((x) => /docs\.google\.com\/document\/d\//.test(x));
+    if (gdoc && text.length < 300) { el.link.value = gdoc.match(/https?:\/\/\S+/)?.[0] || gdoc; toast("Tap Listen to open the shared Google Doc."); return; }
+    $("#text-box").open = true;
+    $("#paste-text").value = [text, url && !text.includes(url) ? url : ""].filter(Boolean).join("\n\n");
+    $("#paste-title").value = title;
+    toast("Shared text is ready. Tap “Listen to this text”.");
+  }
 
   // ------------------------------------------------------------- opening documents
   let doc = null;      // current document (from the server)
@@ -391,6 +462,7 @@
     const pos = prefs.get("pos:" + d.id, null);
     const n = pos && pos.n < d.chapters.length ? pos.n : 0;
     loadChapter(n, { autoplay: false, startAt: pos?.done ? 0 : pos?.t || 0 });
+    el.reloadDoc.parentElement.hidden = d.source === "text";
   }
 
   function goHome() {
@@ -795,6 +867,7 @@
   (async () => {
     await cacheReady;
     renderHome();
+    takeShare();
     route();
     if (session()) { refreshHome(); loadVoices(); }
   })();
