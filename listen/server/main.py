@@ -46,7 +46,12 @@ import textprep
 BUCKET = os.environ["BUCKET"]
 CLIENT_ID = os.environ["CLIENT_ID"]
 ALLOWED = {e.strip().lower() for e in os.environ["ALLOWED_EMAILS"].split(",") if e.strip()}
-ORIGINS = {"https://tinkeringdad.github.io", "http://localhost:8000"}
+ORIGINS = {
+    "https://tinkeringdad.github.io",
+    "https://tinkeringdad.com",
+    "https://www.tinkeringdad.com",
+    "http://localhost:8000",
+}
 FREE_CHARS_PER_MONTH = 1_000_000
 SAMPLE_RATE = 24000
 LANGS = ("en-US", "en-GB", "en-AU")
